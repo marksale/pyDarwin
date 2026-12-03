@@ -1,0 +1,6 @@
+﻿Execute NONMEM:
+ NONMEM/NMEngineAdaptor.py
+
+Options set in options.py, _init_options, called from options;initialize
+
+

@@ -21,6 +21,7 @@ import darwin.LocalRunManager
 import darwin.grid.GridRunManager
 import darwin.nonmem.NMEngineAdapter
 import darwin.nlme.NLMEEngineAdapter
+import darwin.nlmixr.NLMIXREngineAdapter
 from darwin.omega_search import get_omega_block_masks
 
 from darwin.ModelEngineAdapter import get_engine_adapter, ModelEngineAdapter
@@ -166,7 +167,7 @@ def init_search(model_template: Template) -> bool:
 
 def _init_app(options_file: str, folder: str = None):
 
-    log.message("Running pyDarwin v3.2.0")
+    log.message("Running pyDarwin v3.3.0")
 
     _reset_global_vars()
 
@@ -356,7 +357,7 @@ def _init_omega_search(template: darwin.Template, adapter: darwin.ModelEngineAda
     final gene in genome is omega band width, values 0 to max omega size -1
     """
 
-    if options.engine_adapter.startswith('nonmem'):
+    if options.engine_adapter.startswith('nonmem') or options.engine_adapter.startswith('nlmixr'):
         options.search_omega_blocks = options.get('search_omega_bands', False)
 
         if options.search_omega_blocks and options.random_seed is None:
