@@ -292,8 +292,8 @@ class NMEngineAdapter(ModelEngineAdapter):
             # and get the first two
             major_version = float(version[:dots[1]])  # float
 
-            if major_version < 7.4 or major_version > 7.5:
-                log.error(f"NONMEM is version {version}, NONMEM 7.4 and 7.5 are supported, exiting")
+            if major_version < 7.4 or major_version > 7.6:
+                log.error(f"NONMEM is version {version}, NONMEM 7.4, 7.5 and 7.6 are supported, exiting")
                 sys.exit()
 
             problem = data_dict['nm:output']['nm:nonmem']['nm:problem']
