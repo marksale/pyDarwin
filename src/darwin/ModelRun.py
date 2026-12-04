@@ -340,6 +340,8 @@ class ModelRun:
             path1 = os.path.join(self.run_dir, f"out{cmd_count}")
             path2 = os.path.join(self.run_dir, f"err{cmd_count}")
 
+            command["command"] = [r"c:/Program Files/R/R-4.6.1/bin/Rscript.exe", "c:/pyDarwin/examples/nlmixr/user/example4/Rcode.R"]
+            command["dir"] = "c:/pyDarwin/examples/nlmixr/user/example4"
             with open(path1, 'a') as out:
                 with open(path2, 'a') as err:
                     run_process = Popen(command['command'], stdout=out, stderr=err, cwd=run_dir,

@@ -15,7 +15,7 @@
         "crossover_operator": "cxOnePoint"
     },
 
-    "engine_adapter": "nonmem",
+    "engine_adapter": "nlmixr",
     "random_seed": 11,
     "population_size": 80,
     "num_parallel": 4,
@@ -40,6 +40,7 @@
         "non_influential_tokens": 0.00001
     },
 
+    "keep_files": ["output.json", "err1"],
     "remove_run_dir": false,
 
     "nmfe_path": "c:/nm76g64/util/nmfe76.bat", 

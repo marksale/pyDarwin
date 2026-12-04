@@ -1,6 +1,26 @@
 ﻿Execute NONMEM:
  NONMEM/NMEngineAdaptor.py
 
-Options set in options.py, _init_options, called from options;initialize
+Options set in options.py, _init_options, called from options;initialize, called from DarwinApp.py;_init_app
 
+
+
+The _ENGINES is defined in ModelEngin
+_ENGINES defined in ModelEngineAdapter.py, with class class ModelEngineAdapter
+
+
+Make control is in ModelEngineAdapterapter
+
+Algoriothm specific mandatory options called in options.py, line 263
+
+Not on like 360 of DarwinApp.py, code
+if options.engine_adapter.startswith('nonmem'):
+
+Need to address for nlmixr
+
+Model actually run in ModelRun.py, function run_model
+
+Model run command in modelRun.py class ModelRun::run_model
+
+Model results read at ModelRun.py line 425, calls readmodel in engine adapter.
 
