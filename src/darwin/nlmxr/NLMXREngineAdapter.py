@@ -4,6 +4,7 @@ import re
 import glob
 import xmltodict
 import numpy as np
+import json
 
 from collections import OrderedDict
 
@@ -26,7 +27,7 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def get_engine_name() -> str:
-        return 'nlmixr'
+        return 'nlmxr'
 
     @staticmethod
     def init_template(template: Template):
@@ -66,7 +67,7 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
     @staticmethod
     def get_error_messages(run: ModelRun, run_dir: str):
         """
-        Reads NMTRAN messages from the FMSG file and error messages from the PRDERR file.
+        Reads Nmessages from the FMSG file and error messages from the PRDERR file.
         """
         nm_translation_message = prd_err = ""
 
@@ -146,21 +147,38 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
         return prd_err, nm_translation_message
 
     def _make_control_impl(self, control: str, template: Template, model_code: ModelCode, phenotype: OrderedDict):
-        control = match_vars(control, template.tokens, template.theta_block, phenotype, "THETA")
-        control = match_vars(control, template.tokens, template.omega_block, phenotype, "ETA")
-        control = match_vars(control, template.tokens, template.sigma_block, phenotype, "EPS")
-        control = match_vars(control, template.tokens, template.sigma_block, phenotype, "ERR")
-
-        control = re.sub(r'^[^\S\r\n]*', '  ', control, flags=re.RegexFlag.MULTILINE)
-        control = re.sub(r'^ {2}(?=\$|$)', '', control, flags=re.RegexFlag.MULTILINE)
-
-        control, bands = apply_omega_bands(control, model_code, template.omega_band_pos, set_omega_bands)
-
-        control = re.sub(r'^\s*\$OMEGA(?=(?:\s*;.+\n)?(?:\s+|;.*\n)+(?:\$|\Z))', '; empty $OMEGA',
-                         control, flags=re.RegexFlag.MULTILINE)
-
-        return control, ";;", bands
-
+        """
+        add running model and  writing json file to end
+        """
+        bands = ""
+        control = control + """
+         data <- read.csv(data)
+         fit <- nlmixr2( mod, data, est = estOptions)
+                    
+         library(jsonlite)
+         ntheta <- nrow(fit$parFixed[!endsWith(row.names(fit$parFixed),".err"),]  )
+         nsigma <- nrow(fit$parFixed[endsWith(row.names(fit$parFixed),".err"),]  )
+         nomega <- length(fit$omega[fit$omega > 0])
+                    
+         corr <- fit$cor
+         diag(corr) <- 0
+         corr <- abs(corr)
+         condNum <- fit$conditionNumberCor
+         json <- list(GOF = fit$objDf,
+                      ntheta = ntheta,
+                     nomega = nomega,
+                     nsigma = nsigma,
+                     maxCorr = max(corr),
+                     condNum = condNum)
+                    
+         runInfo <- fit$runInfo
+         clean_path <- normalizePath(getwd(), winslash = "/", mustWork = FALSE)
+         path <- unlist(strsplit(clean_path, "/"))
+         outFileName <- paste0("NLMXR_",paste0( tail(path,2),collapse = "_"),".JSON")
+         Out <- jsonlite::toJSON(json)
+         writeLines(Out, con = outFileName)
+         """
+        return control, "##", bands
     @staticmethod
     def add_comment(comment: str, control: str) -> str:
         """
@@ -191,7 +209,7 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
             files_to_delete = dict.fromkeys(glob.glob('*', root_dir=run_dir))
 
-            for file in options.keep_files + ['FMSG', 'FCON', 'PRDERR', 'FSTREAM']:
+            for file in options.keep_files + ['']:
                 files_to_delete.pop(file, None)
 
             for ext in options.keep_extensions + ['mod', 'lst', 'ext', 'grd', 'xml', 'cor', 'cov', 'coi', 'phi', 'shk']:
@@ -216,10 +234,12 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def get_model_run_commands(run: ModelRun) -> list:
+        run_dir = run.run_dir
+
+
         return [
             {
-                'command': [options['nmfe_path'], run.control_file_name, run.output_file_name,
-                            f"-nmexec={run.executable_file_name}", f"-rundir={run.run_dir}"],
+                'command': [options.rscript_path, run.control_file_name],
                 'dir': run.run_dir,
                 'timeout': options.model_run_timeout
             }
@@ -227,15 +247,15 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def get_stem(generation, model_num) -> str:
-        return f'NM_{generation}_{model_num}'
+        return f'NLMXR_{generation}_{model_num}'
 
     @staticmethod
     def get_file_names(stem: str):
-        return stem + ".mod", stem + ".lst", stem + ".exe"
+        return stem + ".R", stem + ".JSON", stem + ".out"
 
     @staticmethod
     def get_final_file_names():
-        return 'FinalControlFile.mod', 'FinalResultFile.lst'
+        return 'FinalControlFile.R', 'FinalResultFile.out'
 
     @staticmethod
     def read_data_file_name(control_file_name: str) -> list:
@@ -275,7 +295,7 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
         ofv = condition_num = options.crash_value
 
         res = run.result
-        res_file = os.path.join(run.run_dir, run.file_stem + ".xml")
+        res_file = os.path.join(run.run_dir, run.file_stem + ".JSON")
 
         if not os.path.exists(res_file):
             return False
@@ -283,80 +303,18 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
         corr_th = options.CORRELATION_THRESHOLD
 
         try:
-            with open(res_file) as xml_file:
-                data_dict = xmltodict.parse(xml_file.read())
+            with open(res_file, "r", encoding="utf-8") as file:
+                output = json.load(file)
 
-            version = data_dict['nm:output']['nm:nonmem']['@nm:version']  # string
-            # keep first two digits
-            dots = [_.start() for _ in re.finditer(r"\.", version)]
-            # and get the first two
-            major_version = float(version[:dots[1]])  # float
-
-            if major_version < 7.4 or major_version > 7.6:
-                log.error(f"NONMEM is version {version}, NONMEM 7.4, 7.5 and 7.6 are supported, exiting")
-                sys.exit()
-
-            problem = data_dict['nm:output']['nm:nonmem']['nm:problem']
-
-            # if more than one problem, use the first, assume that is the estimation, assume final is simulation
-            # really not sure what to do if there is more than one estimation problem
-            if isinstance(problem, list):  # > 1 one $PROB
-                problem = problem[0]  # use the first
-
-            estimations = problem['nm:estimation']
-
-            # similar, may be more than one estimation, if > 1, we want the final one
-            if isinstance(estimations, list):  # > 1 one $EST
-                last_estimation = estimations[-1]
-            else:
-                last_estimation = estimations
-
-            if 'nm:final_objective_function' in last_estimation:
-                ofv = float(last_estimation['nm:final_objective_function'])
-
-                if last_estimation['nm:termination_status'] == '0':
-                    success = True
-
-            # IS COVARIANCE REQUESTED:
-            if 'nm:covariance_status' in last_estimation \
-                    and last_estimation['nm:covariance_status']['@nm:error'] == '0':
-
-                covariance = True
-
-                corr_data = last_estimation.get('nm:correlation', {}).get('nm:row', [])
-                num_rows = len(corr_data)
-
-                correlation = num_rows > 0
-
-                for this_row in range(1, num_rows):
-                    row_data = corr_data[this_row]['nm:col'][:-1]
-
-                    for x in row_data:
-                        if abs(float(x['#text'])) > corr_th:
-                            correlation = False
-                            break
-
-                if 'nm:eigenvalues' in last_estimation:
-                    # if last_estimation['nm:eigenvalues'] is None:
-                    eigenvalues = last_estimation['nm:eigenvalues']['nm:val']
-                    max_val = -9999999
-                    min_val = 9999999
-
-                    for i in eigenvalues:
-                        val = abs(float(i['#text']))
-                        if val < min_val:
-                            min_val = val
-                        if val > max_val:
-                            max_val = val
-
-                    condition_num = max_val / min_val
-
+            success = True
             res.success = success
             res.covariance = covariance
-            res.correlation = correlation
-            res.ofv = ofv
-            res.condition_num = condition_num
-
+            res.correlation = output['maxCorr']
+            res.ofv =  output['GOF'][0]['OBJF']
+            res.condition_num = output['condNum']
+            res.estimated_theta_num = output['ntheta']
+            res.estimated_omega_num = output['nomega']
+            res.estimated_sigma_num = output['nsigma']
             return True
 
         except:
@@ -366,107 +324,8 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def read_model(run: ModelRun) -> bool:
-        if not os.path.exists(os.path.join(run.run_dir, "FCON")):
-            return False
-
-        with open(os.path.join(run.run_dir, "FCON"), "r") as fcon:
-            fcon_lines = fcon.readlines()
-
-        # IF MORE THAN ONE PROB only use first, the number of parameters will be the same, although
-        # the values in subsequent THTA etc. will be different
-        prob = [bool(re.search("^PROB", i)) for i in fcon_lines]
-        prob_lines = [i for i, x in enumerate(prob) if x]
-        # assume only first problem is estimation, subsequent are simulation?
-        if len(prob_lines) > 1:
-            fcon_lines = fcon_lines[:prob_lines[1]]
-
-        # replace all BLST or DIAG with RNBL (random block) - they will be treated the same
-        strc_lines = [idx for idx in fcon_lines if idx[0:4] == "STRC"]
-
-        theta_num = int(strc_lines[0][9:12])
-
-        # HOW MAY LINES IN THETA BLOCK:
-        lowr_start = [bool(re.search("^LOWR", i)) for i in fcon_lines]
-        lowr_start_line = [i for i, x in enumerate(lowr_start) if x][0]
-        uppr_start = [bool(re.search("^UPPR", i)) for i in fcon_lines]
-        uppr_start_line = [i for i, x in enumerate(uppr_start) if x][0]
-
-        lowr_lines = fcon_lines[lowr_start_line:uppr_start_line]
-        lowr = " ".join(lowr_lines).replace("LOWR", "").strip().replace("\n", ",")
-        # remove "," at end
-        lowr = lowr.split(",")
-        # convert to float
-        lowr = [float(a) for a in lowr]
-
-        # find end of UPPR, next will be anything with char in 0-4
-        rest_after_uppr_start = fcon_lines[(uppr_start_line + 1):]
-        # does line start with non-blank?
-        end_of_uppr_bool = [bool(re.search(r"^\S{4}", i)) for i in rest_after_uppr_start]
-        end_of_uppr_line = [i for i, x in enumerate(end_of_uppr_bool) if x]
-        end_of_uppr = end_of_uppr_line[0]
-
-        uppr_lines = fcon_lines[uppr_start_line:(uppr_start_line + end_of_uppr + 1)]
-        uppr = " ".join(uppr_lines).replace("UPPR", "").strip().replace("\n", ",")
-        # remove "," at end
-        uppr = uppr.split(",")
-        # convert to float
-        uppr = [float(a) for a in uppr]
-
-        estimated_theta = theta_num
-
-        for i in range(theta_num):
-            estimated_theta -= (lowr[i] == uppr[i])  # if upper == lower than this is fixed, not estimated
-
-        fcon_lines = [w.replace('BLST', 'RNBL') for w in fcon_lines]
-        fcon_lines = [w.replace('DIAG', 'RNBL') for w in fcon_lines]
-        # and all random blocks
-
-        rnbl_start = [bool(re.search("^RNBL", n)) for n in fcon_lines]
-        rnbl_start_lines = [i for i, x in enumerate(rnbl_start) if x]
-
-        nomegablocks = int(strc_lines[0][32:36])  # field 7, 0 or blank if diagonal, otherwise # of blocks for omega
-
-        if nomegablocks == 0:
-            nomegablocks = 1
-
-        nsigmablocks = int(strc_lines[0][40:44])  # field 9, 0 or 1 if diagonal, otherwise # of blocks for sigma
-
-        if nsigmablocks == 0:
-            nsigmablocks = 1
-
-        estimated_sigma = estimated_omega = 0
-        omega_num = sigma_num = 0
-
-        for this_omega in range(nomegablocks):
-            # if position 8 == 1,this block is fixed, need to remove that value to parse
-
-            if fcon_lines[rnbl_start_lines[this_omega]][7] == '1':
-                vals_this_block = _get_block(rnbl_start_lines[this_omega], fcon_lines, True)
-            else:
-                vals_this_block = _get_block(rnbl_start_lines[this_omega], fcon_lines, False)
-                estimated_omega += vals_this_block
-            omega_num += vals_this_block
-
-        for sigma in range(nomegablocks, (nomegablocks + nsigmablocks)):
-            if fcon_lines[rnbl_start_lines[sigma]][7] == '1':
-                vals_this_block = _get_block(rnbl_start_lines[sigma], fcon_lines, True)
-            else:
-                vals_this_block = _get_block(rnbl_start_lines[sigma], fcon_lines, False)
-                estimated_sigma += vals_this_block
-
-            sigma_num += vals_this_block
-
-        model = run.model
-        res = run.result
-
-        model.theta_num = theta_num
-        model.omega_num = omega_num
-        model.sigma_num = sigma_num
-
-        res.estimated_theta_num = estimated_theta
-        res.estimated_omega_num = estimated_omega
-        res.estimated_sigma_num = estimated_sigma
-
+     ##      don't need to read model for nlmxr
+        pass
         return True
 
     @staticmethod
@@ -640,31 +499,14 @@ def _get_full_block(code, key):
 
 
 def _check_for_prior(template_text: str):
-    all_lines = remove_comments(template_text)
-
-    any_prior = re.search(r"\$PRIOR", all_lines, flags=re.MULTILINE)
-
-    if any_prior is not None:
-        log.error(f"$PRIOR found in template, PRIOR routine is not supported, exiting")
-        sys.exit()
+    pass
 
 
 def _check_for_multiple_probs(template_text: str):
     # can't have multiple problems, issues with counting $OMEGA and
     # putting all $OMEGA at end of control
     # next version, put $OMEGAs back in original place?
-
-    if not options.search_omega_blocks:
-        return
-
-    all_lines = remove_comments(template_text)
-
-    prob_lines = re.findall(r"\$PROB", all_lines)
-
-    if len(prob_lines) > 1:
-        log.error(f"Search Omega bands is not supported with multiple $PROBs, exiting")
-        sys.exit()
-
+    pass
 
 def set_omega_bands(control: str, band_width: list, mask_idx: list) -> tuple:
     """
@@ -760,7 +602,7 @@ def set_omega_bands(control: str, band_width: list, mask_idx: list) -> tuple:
 
 
 def register():
-    register_engine_adapter('nlmixr', NLMIXREngineAdapter())
+    register_engine_adapter('nlmxr', NLMIXREngineAdapter())
 
 
 register()

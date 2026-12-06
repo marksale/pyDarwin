@@ -92,6 +92,9 @@ def _replace_tokens(tokens: dict, text: str, phenotype: dict, non_influential_to
 
     for thisKey in tokens.keys():
         token_set = tokens.get(thisKey)[phenotype[thisKey]]
+        if not isinstance(token_set, list): # convert to list
+            token_set = [token_set]
+
         token_num = 1
 
         for this_token in token_set:

@@ -183,6 +183,7 @@ class NLMEEngineAdapter(ModelEngineAdapter):
         return warning, err
 
     def _make_control_impl(self, control: str, template: Template, model_code: ModelCode, phenotype: OrderedDict):
+        # this just removes white space at beginning and an "  ##" at the end of the file
         control = re.sub(r'^[^\S\r\n]*', '  ', control, flags=re.RegexFlag.MULTILINE)
         control = re.sub(r'^ {2}(?=##|$)', '', control, flags=re.RegexFlag.MULTILINE)
 

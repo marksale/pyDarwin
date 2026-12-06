@@ -260,7 +260,7 @@ class Options:
         self.model_run_priority = _get_priority_class(opts)
         self.model_run_timeout = int(opts.get('model_run_timeout', 1200))
 
-        if self.engine_adapter == 'nlme':
+        if self.engine_adapter == 'nlme' or self.engine_adapter == 'nlmxr':
             self.rscript_path = _get_mandatory_option(opts, 'rscript_path')
         else:
             self.rscript_path = opts.get('rscript_path', None)

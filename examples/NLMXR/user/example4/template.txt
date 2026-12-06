@@ -1,13 +1,12 @@
-  
 library(nlmixr2) 
-data  <- "c:/pydarwin/examples/nlmixr/user/example4/data.csv"
+data  <- "c:/pydarwin/examples/nlmxr/user/example4/data.csv"
 estOptions <- "focei"
 
 mod <- function() {
   
   ini({
-    tktr <- log(1.1)
-    tka <- log(1.1)
+    tktr <- log({Ktr_Init[1]})
+    tka <- log({Ka_Init[1]}) 
     tcl <- log(0.1)
     tv <-  log(1.1)
     ##
@@ -62,26 +61,3 @@ mod <- function() {
     gut ~ prop(gutprop.err)
   })
 }
-data <- read.csv(data)
-fit <- nlmixr2( mod, data, est = estOptions) 
-
-library(jsonlite)
-ntheta <- nrow(fit$parFixed[!endsWith(row.names(fit$parFixed),".err"),]  )
-nsigma <- nrow(fit$parFixed[endsWith(row.names(fit$parFixed),".err"),]  )
-nomega <- length(fit$omega[fit$omega > 0])
-
-corr <- fit$cor
-diag(corr) <- 0
-corr <- abs(corr)
-max(corr)
-
-json <- list(GOF = fit$objDf,
-             ntheta = ntheta,
-             nomega = nomega,
-             nsigma = nsigma,
-             maxCorr = max(corr))
-Out <- jsonlite::toJSON(json)
-writeLines(Out, con = "output.json")
-
-input <-  readLines("output.json")
-jsonlite::fromJSON(input)
