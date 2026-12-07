@@ -129,6 +129,11 @@ class Population:
         genotype = str(model.genotype())
         phenotype = model.phenotype
 
+
+
+
+
+
         self.model_number += 1
 
         run = self.model_cache.find_model_run(model_code=model.model_code) \

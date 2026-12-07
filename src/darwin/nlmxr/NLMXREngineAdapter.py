@@ -23,7 +23,7 @@ from darwin.omega_search import apply_omega_bands, get_bands, get_max_search_blo
 from .utils import match_vars, remove_comments, get_omega_block
 
 
-class NLMIXREngineAdapter(ModelEngineAdapter):
+class NLMXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def get_engine_name() -> str:
@@ -47,42 +47,173 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def init_engine():
-        if options.skip_running:
-            return True
-
-        nmfe_path = options.get('nmfe_path', None)
-
-        if not nmfe_path:
-            log.error('nmfe_path must be set for running NONMEM models')
-            return False
-
-        if not os.path.exists(nmfe_path):
-            log.error(f"NMFE path '{nmfe_path}' seems to be missing")
-            return False
-
-        log.message(f"NMFE found: {nmfe_path}")
 
         return True
 
     @staticmethod
-    def get_error_messages(run: ModelRun, run_dir: str):
+    def get_error_messages(run: ModelRun, run_dir: str)-> tuple[bool, list]:
         """
-        Reads Nmessages from the FMSG file and error messages from the PRDERR file.
+        not needed for NLMXR
         """
-        nm_translation_message = prd_err = ""
+        warning = ""
+        err = ""
+        return warning, err
+
+    @staticmethod
+    def get_nlxr_error_messages_list(these_messages):
+        """Message templates and convergence classifications extracted from NLMXErrorMessages.html."""
+        all_messages = [
+            {'Message (template)': 'last objective function was not at minimum, possible problems in optimization', 'Converged?': '❌ Not converged'},
+            {'Message (template)': "final objective (<x>) is above the initial estimates' (<y>)", 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'final objective is <d> above the best evaluated; not converged',  'Converged?': '❌ Not converged'},
+            {'Message (template)': "final estimates replaced by the lowest evaluated point / final ETAs of <n> subjects re-solved from the best iterate's", 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'Hessian reset during optimization; (can control by foceiControl(resetHessianAndEta=.))', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'initial ETAs were nudged; (can control by foceiControl(etaNudge=., etaNudge2=))', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'ETAs were reset to zero during optimization; (Can control by foceiControl(resetEtaP=.))', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'mu-referenced Thetas were reset during optimization; (Can control by foceiControl(resetThetaP=.,...))', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'thetas were reset during optimization because of a zero gradient', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'Theta reset (zero/bad gradient values); Switch to bobyqa', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'Theta reset (ETA drift) / Posthoc reset', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': "reset of '<theta>' skipped: back at its bound / theta reset moved one or more parameters back within their bounds", 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': "'<theta>' has a flat gradient; fixed at its initial value", 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'zero gradient replaced with small number (<x>)', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'gradient problems with initial estimate; see $scaleInfo (also ... and covariance / ... with covariance )', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'tolerances were reduced during Gill Gradient, so it was repeated <n>/<m> times', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'tolerances (atol/rtol) were increased (after <n> bad solves) for some difficult ODE solving during the optimization (also the temporarily increased form)','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'analytic gradient: tolerances increased for some subjects (also the temporary form)', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'analytic outer gradient declined; used finite differences / analytic gradient off: external likelihood contribution / analytic gradient: pooled solve disabled (...)', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'outer bobyqa search stalled; retrying with a wider rhobeg', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'Outer Hessian unavailable; restarting gradient-only nlminb / analytic outer Hessian ... trust uses BFGS', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'outer trust stopped short of a stationary point', 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'mu-referenced regression clamped <...> to the parameter boundaries; see foceiControl(muModelClampRetries=)',  'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'bad solve during optimization','Converged?': '⚠️ Converged, check (❌ if it persists or the final OFV is\naffected)'},
+            {'Message (template)': 'stopped at the time limit / stopped early by user request', 'Converged?': '❌ Not converged'},
+            {'Message (template)': '<n> subjects have non-stationary EBEs; see $ebeStationarity', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': '<n> EBEs re-solved from their probe; OFV changed by <d>','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'non-positive definite individual Hessian at solution(ID=<id>); FOCEi objective functions may not be comparable',  'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'no population parameters to estimate; changing to a EBE estimation', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'Passed the initial etas from the last fit', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'omega block zero cov is estimated: ... / omega same() sharing dropped to build the inverse / omega refused; used a floored diagonal instead','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'omega nearly singular; corrected within cholAccept / omega not positive definite; tables use its nearest PD matrix / singular omega; used a floored diagonal for tables / non-finite omega values zeroed for tables', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'omega collapse probe lowered objective by <d>: <etas> / omega collapse probe kept the original fit: <etas>', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': '<reason>: linCmt() carry gradient off for this fit / linCmt() ... carry detection failed; standard gradient used / <eta> has an approximate gradient (<n> carry columns)', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'dosing-parameter (f/alag) event sensitivities not loaded','Converged?': '✅ Converged'},
+            {'Message (template)': 'error calculating tables, returning without table step (a related console-only warning, tables step failed, fit has no tables (see $runInfo) , is\nraised after $runInfo is assembled)', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'gammaMethod="individual"... / gammaMethod="global"... (long explanation)', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'E-step only (nIter=0): fixed parameters, <...>', 'Converged?': '✅ Converged (no estimation)'},
+            {'Message (template)': 'omega variance floored at 1e-6: <etas>', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'npBurke: interior-point solver hit the iteration cap (<n>) without converging (...)', 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'residual param endpoint unknown; moment warm start skipped and other warm start notes', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'large AGQ grid: <n>^<d> = <N> nodes; consider a lower nAGQ / large quadrature grid: ...', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'R matrix non-positive definite but corrected by R = sqrtm(R%*%R)',  'Converged?': '🟡 SEs unreliable'},
+            {'Message (template)': 'R matrix non-positive definite but corrected (because of cholAccept)', 'Converged?': '🟡 SEs unreliable (mild)'},
+            {'Message (template)': 'S matrix non-positive definite but corrected by S = sqrtm(S%*%S) / S matrix non-positive definite but corrected (because of cholAccept)', 'Converged?': '🟡 SEs unreliable'},
+            {'Message (template)': '<R or S> matrix seems singular; Using pseudo-inverse', 'Converged?': '🟡 SEs unreliable'},
+            {'Message (template)': 'sandwich matrix corrected; compare it to $covR or $covS', 'Converged?': '🟡 SEs unreliable'},
+            {'Message (template)': '“<request>” not usable (<why>); <installed “x”\n| no covariance> where <why> is\ne.g. R not PD: <names> uninformed/negative/unidentified/collinear , S not PD: <n> subjects < <p> parameters , R failed , sandwich doubtful , all variances < 1e-7', 'Converged?': '🟡 SEs unreliable (or none)'},
+            {'Message (template)': 'covariance step failed / covariance step failed: <why> / covariance failed: objective not evaluable at its tolerances / FOCEi covariance not computed/installed (<why>)', 'Converged?': '🟡 No SEs'},
+            {'Message (template)': '"t1", "t2" near boundary; covariance not calculated', 'Converged?': '🟡 No SEs'},
+            {'Message (template)': '“<m>” is not positive definite; installed as\n“<|m|>” (sqrtm) / "<label>" installed instead of the requested "<what>" / "<m>" <reason>; kept "<x>"', 'Converged?': '🟡 SEs unreliable'},
+            {'Message (template)': 'covariance step: inner sensitivities approximated by numeric differences / numerical difficulties solving forward sensitivity inner problem... / covariance step: atol/rtol increased ...',  'Converged?': '🟡 SEs approximate'},
+            {'Message (template)': '"<covMethod>" is conditional on the ETAs; setCov() gives the marginal', 'Converged?': '🟡 SEs approximate'},
+            {'Message (template)': 'covariance not in proper form, can access value in $covDebug', 'Converged?': '🟡 No SEs'},
+            {'Message (template)': '<n> residual degrees of freedom; covariance step failed / "nls" <reason>; covariance step failed / R matrix <reason>; corrected as "r+" or “|r|”', 'Converged?': '🟡 SEs unreliable / none'},
+            {'Message (template)': 'no population parameters in the model, no covariance matrix calculated / "linFim" failed; ... / no "<label>" SE for non-mu-referenced theta(s) ...', 'Converged?': '🟡 SEs partial / none'},
+            {'Message (template)': 'mixture proportion near 0/1; its SE is shrunk by the p(1-p) scale / mixture proportion SE skipped; not at the score-zero point', 'Converged?': '🟡 SEs unreliable'},
+            {'Message (template)': 'parameters plateaued; stopped at iteration <i> of <n>', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'auto burn-in used <n> iterations', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'burn-in hit nBurnMax, still trending: <pars>', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'estimates diverged: <pars>', 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'omega has non-finite values; model may be over-parameterized / all omega variances are zero; ... / omega variance collapsed to zero: <etas>', 'Converged?': '⚠️ Converged, check (❌ if non-finite)'},
+            {'Message (template)': 'MCMC acceptance low (...); try a smaller rmcmc / MCMC acceptance high (...); try a larger rmcmc',  'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'closed form: ...; numerical (newuoa): ...; stochastic: ...', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'variance residual estimates transformed from standard deviation', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'one or more estimated mixture probabilities collapsed toward 0/1 or required rescaling; ...',  'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'conditional mode failed for <n> subjects; kept SAEM eta', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': '<what> not PD; used its nearest PD matrix / <what> repair changed its variances', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'etas not matched to the SAEM Omega columns; Omega rows left out', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'fit degraded, no tables: <error>', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': '-2LL grid too large; used nnodesGq=<n>', 'Converged?': '✅ Converged'},
+            {'Message (template)': "modeled residual error for '<cond>'; fit as dnorm() likelihood / residual error depends on an eta; MCMC nu raised to <nu> / temporary eta for eta-less likelihood theta(s): ...", 'Converged?': '✅ Converged'},
+            {'Message (template)': 'random draws exceed the seed range; some seeds repeat', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'maximum number of iterations (maxIter = <n>) reached without convergence', 'Converged?': '❌ Not converged'},
+            {'Message (template)': '... PNLS step ... (for example step halving factor\nreduced below minimum in PNLS step )', 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'Iteration <i>, LME step: nlminb() did not converge (code = <c>).', 'Converged?': '⚠️ / ❌ Not converged'},
+            {'Message (template)': "final objective (<x>) is above the initial estimates' (<y>)", 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'exited without a verified stationary point; try larger rmax/iterlim', 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'NaN symbolic gradients were resolved with finite differences', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'solved items that were NaN/NA were replaced with 0.0', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'tolerances (atol/rtol) were increased ...', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'matExp() with indLin() forcing: sensitivities use the ODE form', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'Optimizer-native warnings (for example from nlminb , lbfgsb3c or minqa )','Converged?': 'Depends; read the text'},
+            {'Message (template)': 'ELBO converged at iteration <i> of <n> (emviControl(tol=))', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'step-size search hit the top of etaCandidates; consider widening (also bottom )', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'covariate search used L0Learn, not the exact search / encoder: small parallel deviation; ... / pinCovariates=FALSE: ... / covariate selection pinned to model-specified covariates / fixCov=TRUE ...', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'correlated etas found; declare an omega block to refine jointly', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'mStepObjective="elbo": used nonMuTheta="regress" / analytic gradient out of scope; used nonMuTheta="regress"', 'Converged?': '✅ Converged'},
+            {'Message (template)': 'mixture class <k> has no subjects (max posterior < <p>); try new starts', 'Converged?': '❌ Not converged (not identifiable)'},
+            {'Message (template)': 'mixture classes <i> and <j> are indistinguishable at the estimates', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': '<n> subject(s) had zero/underflowed mixture likelihood in all components; falling back to prior probabilities ...', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'high eta shrinkage (>=30%): eta.ka, eta.cl, +N more', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'estimate at its bound: "t1", ...', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'omega collapsed (<<limit> x initial): <etas> / omega at lower bound (initial/<v>): <etas>', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'highly correlated estimates: a/b (0.97), ...', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'covariance condition number is large (<c> > <limit>)', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'SEs at a non-stationary estimate (decrement <d>); polish with focei', 'Converged?': '⚠️ Converged, check (🟡 SEs)'},
+            {'Message (template)': 'IWRES positively/negatively autocorrelated within subjects: Durbin-Watson <x>', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'OFV moves <x> at 10x tighter ODE tolerance / OFV not finite at 10x tighter ODE tolerance', 'Converged?': '⚠️ Converged, check (❌ if not finite)'},
+            {'Message (template)': 'could not evaluate the likelihood penalty at the estimates / population likelihood penalty added to objective after fit / likelihood penalty excluded from objective (see $likPenalty)', 'Converged?': '⚠️ / ✅'},
+            {'Message (template)': 'BIC could not link thetas to etas; they use log(nobs)','Converged?': '✅ Converged'},
+            {'Message (template)': 'IWRES shrinkage is strongly negative; check the residual model', 'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': "some ID(s) could not solve the ODEs correctly; These values are replaced with 'NA'", 'Converged?': '❌ Not converged (if during estimation) / ⚠️ (if only in\ntables)'},
+            {'Message (template)': 'some ID(s) did not converge the inductive linearization; ...', 'Converged?': '❌ Not converged'},
+            {'Message (template)': "steady state did not converge within 'maxSS' doses ...",'Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'exited from at least one while after <n> iterations, ...','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'npde decorrelation used <Cholesky pseudo-inverse |\nEigen-values | …> for <p>%, id: <ids> / npde decorrelation failed (return normalized prediction discrepancies)','Converged?': '✅ Converged'},
+            {'Message (template)': "some duplicate columns were dropped / change model defined '<a>' to '<b>' in table (conflicts with reserved names) / censoring method requires npde, adding npde / 'keep' contains <...> which are output when needed, ignoring these items", 'Converged?': '✅ Converged'},
+            {'Message (template)': 'mixture not passed to table; mixest/mixnum read 0', 'Converged?': '✅ Converged'},
+            {'Message (template)': "the confidence interval of '<n>' was dropped: its back-transform could not be reproduced / unknown function '<f>' for manual backtransform, ...",'Converged?': '✅ Converged'},
+            {'Message (template)': 'NONMEM terminated due to rounding errors, but reading into nlmixr2/rxode2 anyway','Converged?': '❌ Not converged (estimates are often usable as a start)'},
+            {'Message (template)': 'NONMEM unsuccessful, but reading into nlmixr2/rxode2 anyway', 'Converged?': '❌ Not converged'},
+            {'Message (template)': 'NONMEM exited with status <s> after estimation; its output (like the tables) may be incomplete','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'since NONMEM did not output between subject variability, assuming all ETA(#) are zero','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'without predictions output, absolute/relative difference between nlmixr2 and NONMEM predictions cannot be calculated','Converged?': '⚠️ Converged, check'},
+            {'Message (template)': 'there are NaNs in the covariance in monolix, not included in nlmixr2 fit; check model results', 'Converged?': '🟡 No SEs (MLX: Fisher information matrix not invertible)'},
+            {'Message (template)': 'any lixoftConnectors warning', 'Converged?': 'Depends; read the text'},
+            {'Message (template)': 'IPRED relative difference compared to Monolix IPRED: ... (and the PRED and absolute forms)', 'Converged?': '✅ Converged '},
+            {'Message (template)': "monolix model: '<file>'", 'Converged?': '✅ Converged'}
+        ]
+        # find these messages in all_messages
+        converged = True
+        short_messages = []
+        for this_message in these_messages:
+            converged_status = next(
+                (item['Converged?'] for item in all_messages if item.get('Message (template)') == this_message), None
+                if not converged_status  == '✅ Converged':
+                    converged = False
+
+        return converged, short_messages
+
+    @staticmethod
+    def get_error_messages_nlmxr(these_messages):
+        """
+        Reads messages from th JSON file written by R.
+        """
+        errors = NLMXREngineAdapter.get_nlxr_error_messages_list(these_messages)
+
 
         lst = _read_file(run.output_file_name, run.run_dir)
         if re.search(r'\*\*\*\* NONMEM LICENSE HAS EXPIRED \*\*\*\*', lst, flags=re.RegexFlag.MULTILINE):
             return '', '**** NONMEM LICENSE HAS EXPIRED ****'
 
-        errors = ['PK PARAMETER FOR',
-                  'IS TOO CLOSE TO AN EIGENVALUE',
-                  'F OR DERIVATIVE RETURNED BY PRED IS INFINITE (INF) OR NOT A NUMBER (NAN)',
-                  'OCCURS DURING SEARCH FOR ETA AT INITIAL VALUE, ETA=0',
-                  'A ROOT OF THE CHARACTERISTIC EQUATION IS ZERO BECAUSE']
+       # errors = ['PK PARAMETER FOR',
+       #           'IS TOO CLOSE TO AN EIGENVALUE',
+       #           'F OR DERIVATIVE RETURNED BY PRED IS INFINITE (INF) OR NOT A NUMBER (NAN)',
+       #           'OCCURS DURING SEARCH FOR ETA AT INITIAL VALUE, ETA=0',
+       #           'A ROOT OF THE CHARACTERISTIC EQUATION IS ZERO BECAUSE']
 
-        lines = _file_to_lines(os.path.join(run.run_dir, "PRDERR"))
-
+       # lines = _file_to_lines(os.path.join(run.run_dir, "PRDERR"))
+        lines = ""
         if lines:
             found = False
             for error in errors:
@@ -152,32 +283,34 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
         """
         bands = ""
         control = control + """
-         data <- read.csv(data)
-         fit <- nlmixr2( mod, data, est = estOptions)
-                    
-         library(jsonlite)
-         ntheta <- nrow(fit$parFixed[!endsWith(row.names(fit$parFixed),".err"),]  )
-         nsigma <- nrow(fit$parFixed[endsWith(row.names(fit$parFixed),".err"),]  )
-         nomega <- length(fit$omega[fit$omega > 0])
-                    
-         corr <- fit$cor
-         diag(corr) <- 0
-         corr <- abs(corr)
-         condNum <- fit$conditionNumberCor
-         json <- list(GOF = fit$objDf,
-                      ntheta = ntheta,
-                     nomega = nomega,
-                     nsigma = nsigma,
-                     maxCorr = max(corr),
-                     condNum = condNum)
-                    
-         runInfo <- fit$runInfo
-         clean_path <- normalizePath(getwd(), winslash = "/", mustWork = FALSE)
-         path <- unlist(strsplit(clean_path, "/"))
-         outFileName <- paste0("NLMXR_",paste0( tail(path,2),collapse = "_"),".JSON")
-         Out <- jsonlite::toJSON(json)
-         writeLines(Out, con = outFileName)
-         """
+data <- read.csv(dataFile) # data file to be defined by user in template or tokens.json
+                                    # as dataFile = path_to_data (literal)
+fit <- nlmixr2(model, data, est = estOptions) # model MUST be alled model
+library(jsonlite)
+library(stringr)
+ntheta <- nrow(fit$parFixed[!endsWith(row.names(fit$parFixed),".err"),]  )
+nsigma <- nrow(fit$parFixed[endsWith(row.names(fit$parFixed),".err"),]  )
+nomega <- length(fit$omega[fit$omega > 0])
+          
+corr <- fit$cor
+diag(corr) <- 0
+corr <- abs(corr)
+condNum <- fit$conditionNumberCor
+messages <- fit$runInfo 
+messages <- str_remove_all(messages, fixed('"'))
+json <- list(GOF = fit$objDf,
+            ntheta = ntheta,
+            nomega = nomega,
+            nsigma = nsigma,
+            maxCorr = max(corr),
+            condNum = condNum,
+            messages = messages)
+clean_path <- normalizePath(getwd(), winslash = "/", mustWork = FALSE)
+path <- unlist(strsplit(clean_path, "/"))
+outFileName <- paste0("NLMXR_",paste0( tail(path,2),collapse = "_"),".JSON")
+Out <- jsonlite::toJSON(json)
+writeLines(Out, con = outFileName)
+"""
         return control, "##", bands
     @staticmethod
     def add_comment(comment: str, control: str) -> str:
@@ -259,35 +392,24 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
 
     @staticmethod
     def read_data_file_name(control_file_name: str) -> list:
-        datalines = []
+        dataline = []
+        with open(control_file_name, 'r') as f:
+            for line in f:
+                if "#" in line: # remove comments
+                    pos = line.index(";")
+                    line = line[:pos]
+                match = re.search(
+                    r'dataFile\s*<?-\s*["\']?([^"\'\s]+)|dataFile\s*=\s*["\']?([^"\'\s]+)',line, re.IGNORECASE )
+                if match:
+                    dataline = [next(g for g in match.groups() if g is not None)]
+                    break
+            if not dataline:
+                log.message("dataFile not defined in control file")
+            else:
+                return dataline
 
-        with open(control_file_name, "r", encoding='utf-8') as f:
-            for ln in f:
-                if ln.strip().startswith("$DATA"):
-                    line = ln.strip()
-                    line = line.replace("$DATA ", "").strip()
+        return dataline
 
-                    # remove comments
-                    if ";" in line:
-                        pos = line.index(";")
-                        line = line[:pos]
-
-                    # look for quotes, single or double. if no quotes, find first white space
-                    if "\"" in line:
-                        ll = line.split('"')[1::2]
-                        datalines.append(ll[0].strip())
-                    elif "\'" in line:
-                        ll = line.split("'")[1::2]
-                        datalines.append(ll[0].strip())
-                    else:
-                        # find first while space
-                        result = re.search(r'\s', line)
-                        if result is None:
-                            datalines.append(line.strip())
-                        else:
-                            datalines.append(line[:result.regs[0][0]].strip())
-
-        return datalines
 
     @staticmethod
     def read_results(run: ModelRun) -> bool:
@@ -305,16 +427,18 @@ class NLMIXREngineAdapter(ModelEngineAdapter):
         try:
             with open(res_file, "r", encoding="utf-8") as file:
                 output = json.load(file)
-
+            theses_messages = output.get('messages')
+           # messages = NLMXREngineAdapter.get_error_messagesNMXR(NLMXREngineAdapter)
+            compart_messages = NLMXREngineAdapter.get_error_messages_nlmxr(theses_messages)
             success = True
             res.success = success
             res.covariance = covariance
-            res.correlation = output['maxCorr']
+            res.correlation = output['maxCorr'][0]
             res.ofv =  output['GOF'][0]['OBJF']
-            res.condition_num = output['condNum']
-            res.estimated_theta_num = output['ntheta']
-            res.estimated_omega_num = output['nomega']
-            res.estimated_sigma_num = output['nsigma']
+            res.condition_num = output['condNum'][0]
+            res.estimated_theta_num = output['ntheta'][0]
+            res.estimated_omega_num = output['nomega'][0]
+            res.estimated_sigma_num = output['nsigma'][0]
             return True
 
         except:
@@ -602,7 +726,7 @@ def set_omega_bands(control: str, band_width: list, mask_idx: list) -> tuple:
 
 
 def register():
-    register_engine_adapter('nlmxr', NLMIXREngineAdapter())
+    register_engine_adapter('nlmxr', NLMXREngineAdapter())
 
 
 register()

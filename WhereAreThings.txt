@@ -5,7 +5,7 @@ Options set in options.py, _init_options, called from options;initialize, called
 
 
 
-The _ENGINES is defined in ModelEngin
+The _ENGINES is defined in ModelEngine
 _ENGINES defined in ModelEngineAdapter.py, with class class ModelEngineAdapter
 
 
@@ -22,5 +22,15 @@ Model actually run in ModelRun.py, function run_model
 
 Model run command in modelRun.py class ModelRun::run_model
 
-Model results read at ModelRun.py line 425, calls readmodel in engine adapter.
+Model results read at ModelRun.py line 432, calls readmodel in engine adapter.
 
+File_stem set in NLMIXREngineAdapter::get_stem, 
+Files defined are .R, .JSON and .out
+Final file names are 'FinalControlFile.R', 'FinalResultFile.out'
+
+For nlmxr, out1 gets nlmxr output (OFV etc) err1 is the R output, (packages etc), 
+Rename out1 NLMIXR_output,  and keep for keymodels err1 can be removed.
+
+Note that Modelrun.py copies Rcode.R, needs to revert to old version
+
+Basic control file (without matching THETA indices) is done in ModelEngineAdapter::make_control
