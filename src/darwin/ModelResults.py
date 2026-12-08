@@ -5,7 +5,6 @@ from darwin.options import options
 
 from .Model import Model
 
-
 def _cleanup_message(message: str) -> str:
     message = re.sub(r',', '', message, flags=re.RegexFlag.MULTILINE)
     message = re.sub(r'\n', '  ', message, flags=re.RegexFlag.MULTILINE)

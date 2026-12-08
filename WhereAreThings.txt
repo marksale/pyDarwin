@@ -1,5 +1,6 @@
 ﻿Execute NONMEM:
  NONMEM/NMEngineAdaptor.py
+log.message in Log.py
 
 Options set in options.py, _init_options, called from options;initialize, called from DarwinApp.py;_init_app
 
@@ -34,3 +35,5 @@ Rename out1 NLMIXR_output,  and keep for keymodels err1 can be removed.
 Note that Modelrun.py copies Rcode.R, needs to revert to old version
 
 Basic control file (without matching THETA indices) is done in ModelEngineAdapter::make_control
+
+errors collected from _get_error_messages in ModelRun.py.
