@@ -19,6 +19,7 @@ from darwin.ModelCode import ModelCode
 from darwin.omega_search import get_bands, get_max_search_block
 
 from .utils import remove_comments, get_omega_block
+import pathlib
 
 class NLMXREngineAdapter(ModelEngineAdapter):
 
@@ -213,6 +214,39 @@ class NLMXREngineAdapter(ModelEngineAdapter):
 
         return success, messages
 
+    @staticmethod
+    def path_to_R(control) -> str:
+        """
+        for code used in R, need to fix path from "\" to "/"
+        """
+        # find dataFile
+        control = control.splitlines()
+        curline = 0
+        for line in control:
+            curline = curline + 1
+            if "#" in line:  # remove comments
+                pos = line.index("#")
+                line = line[:pos]
+            match = re.search(
+                r'dataFile\s*<?-\s*["\']?([^"\'\s]+)|dataFile\s*=\s*["\']?([^"\'\s]+)', line, re.IGNORECASE)
+            if match:
+                data_file = [next(g for g in match.groups() if g is not None)]
+                # operators = ["=","<-"]
+                # varname_end =  {op: line.find(op) for op in operators}
+                # varname_end = {k: v for k, v in varname_end.items() if v != -1}
+                # varname_end = next(iter(varname_end.values()), None)
+                # if not varname_end is None:
+                #     varname = line[:varname_end]
+                # else:
+                # varname = "dataFile" # always change to dataFile
+                break
+
+        data_file = 'dataFile = "' + data_file[0].replace("\\", "/") + '"'
+        control[curline - 1] = data_file
+        # convert back to a string
+        control = "\n".join(control)
+        return control
+
     def _make_control_impl(self, control: str, template: Template, model_code: ModelCode, phenotype: OrderedDict):
         """
         add running model and  writing json file to end
@@ -244,17 +278,21 @@ json <- list(GOF = fit$objDf,
 clean_path <- normalizePath(getwd(), winslash = "/", mustWork = FALSE)
 path <- unlist(strsplit(clean_path, "/"))
 outFileName <- paste0("NLMXR_",paste0( tail(path,2),collapse = "_"),".JSON")
+EnvFileName <- paste0("NLMXR_",paste0( tail(path,2),collapse = "_"),".Rdata")
 Out <- jsonlite::toJSON(json)
 writeLines(Out, con = outFileName)
+save.image(file = EnvFileName)
 """
-        return control, "##", bands
+
+        control = NLMXREngineAdapter.path_to_R(control)
+        return control, "#", bands
     @staticmethod
     def add_comment(comment: str, control: str) -> str:
         """
         Add a comment to the control
         """
 
-        return control + f";; {comment}"
+        return control + f"## {comment}"
 
     @staticmethod
     def cleanup(run_dir: str, file_stem: str):
@@ -271,19 +309,16 @@ writeLines(Out, con = outFileName)
             except OSError:
                 log.error(f"Cannot remove folder {run_dir} in call to cleanup")
         else:
-            try:
-                utils.remove_dir(os.path.join(run_dir, 'temp_dir'))
-            except OSError:
-                pass
 
             files_to_delete = dict.fromkeys(glob.glob('*', root_dir=run_dir))
 
             for file in options.keep_files + ['']:
                 files_to_delete.pop(file, None)
 
-            for ext in options.keep_extensions + ['mod', 'lst', 'ext', 'grd', 'xml', 'cor', 'cov', 'coi', 'phi', 'shk']:
+            for ext in options.keep_extensions + ['R', 'r', 'JSON', 'json', "Rdata"]:
                 files_to_delete.pop(f'{file_stem}.{ext}', None)
-
+            if "out1" in files_to_delete:
+                files_to_delete.pop("out1", None)
             if os.path.exists(os.path.join(run_dir, 'FSTREAM')):
                 with open(os.path.join(run_dir, 'FSTREAM'), 'r') as fstream:
                     text = fstream.read()
@@ -332,7 +367,7 @@ writeLines(Out, con = outFileName)
         with open(control_file_name, 'r') as f:
             for line in f:
                 if "#" in line: # remove comments
-                    pos = line.index(";")
+                    pos = line.index("#")
                     line = line[:pos]
                 match = re.search(
                     r'dataFile\s*<?-\s*["\']?([^"\'\s]+)|dataFile\s*=\s*["\']?([^"\'\s]+)',line, re.IGNORECASE )
@@ -368,7 +403,7 @@ writeLines(Out, con = outFileName)
             res.success = success
             res.covariance = isinstance(output['condNum'][0], (int, float))
             if res.covariance:
-                if output['maxCorr'][0] > 0.95:
+                if output['maxCorr'][0] > corr_th:
                     res.correlation = False
                 else:
                     res.correlation = True

@@ -17,11 +17,11 @@ Visit [pyDarwin Documentation](https://certara.github.io/pyDarwin/html/index.htm
 ## Installation Prerequisites
 
 * Python >= 3.10
-* NLME >= 25.7.1
+* nlmixr >= 7.0.1
 * NONMEM >= 7.4.3
-* R >= 4.0.0 (optional)
+* R >= 4.0.0 
 
-*R is required if using post-run R penalty function.*
+ 
 
 
 ## Installation
